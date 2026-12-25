@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Little Rails</title>
+    <link rel="stylesheet" href="little-rails/style.css">
+  </head>
+  <body>
+    <canvas
+      aria-label="3D railway. Drag to rotate, shift-drag to pan, scroll to zoom."
+    ></canvas>
+    <div id="labels" hidden></div>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 76 65" width="68" aria-hidden="true">
+          <g stroke="#213e3e" stroke-width="4" stroke-linejoin="round">
+            <path fill="#fa5543" d="M10 44V17H36V29H61V45Z" />
+            <path fill="#fff8dc" d="M17 24H28V35H17Z" />
+            <path fill="#ffbc24" d="M6 18V12H39V18ZM48 29L45 17H60L57 29Z" />
+            <path fill="#244343" d="M5 44H64L69 51H5Z" />
+            <circle fill="#ffcb29" cx="20" cy="51" r="10" />
+            <circle fill="#ffcb29" cx="52" cy="52" r="8" />
+            <path stroke-linecap="round" d="M20 51L36 52" />
+          </g>
+          <g fill="#fffef5">
+            <circle cx="53" cy="9" r="4" />
+            <circle cx="63" cy="5" r="5" />
+          </g></svg
+        >Little Rails
+      </div>
+      <nav>
+        <button id="collection"><i data-lucide="box"></i>Pieces</button
+        ><button id="saved">
+          <i data-lucide="bookmark"></i>Saved<span id="badge" hidden></span>
+        </button>
+      </nav>
+    </header>
+    <div id="options">
+      <button id="filters">Include pieces</button
+      ><button id="route" hidden>Run tunnel loop</button>
+    </div>
+    <div id="tools">
+      <button id="play" title="Run train"><i data-lucide="play"></i></button>
+      <section>
+        <button id="plus" title="Zoom in"><i data-lucide="plus"></i></button
+        ><button id="minus" title="Zoom out"><i data-lucide="minus"></i></button
+        ><button id="turn" title="Rotate view">
+          <i data-lucide="rotate-cw"></i></button
+        ><button id="fit" title="Reset view"><i data-lucide="scan"></i></button>
+      </section>
+    </div>
+    <div id="steps" hidden>
+      <button id="prev" title="Previous piece">
+        <i data-lucide="chevron-left"></i>
+      </button>
+      <div id="step"></div>
+      <button id="next" title="Next piece">
+        <i data-lucide="chevron-right"></i></button
+      ><button id="finish" title="Exit build guide">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+    <footer>
+      <button id="guide">
+        <span><strong id="name"></strong><small id="info"></small></span
+        ><i data-lucide="chevron-right"></i>
+      </button>
+      <div id="actions">
+        <button id="create"><i data-lucide="shuffle"></i>Create layout</button
+        ><button id="save" title="Save layout">
+          <i data-lucide="bookmark"></i>
+        </button>
+      </div>
+    </footer>
+    <main id="locker" hidden></main>
+    <div id="empty" hidden>
+      <h2>Ready for a loop?</h2>
+      <p>Choose a kit with curves or add eight matching 45° curves.</p>
+      <button id="edit-empty">Choose pieces</button>
+    </div>
+    <dialog>
+      <div class="bar">
+        <h2></h2>
+        <button id="close" title="Close"><i data-lucide="x"></i></button>
+      </div>
+      <article></article>
+    </dialog>
+    <div id="toast" hidden></div>
+    <script type="module">
+ import("./little-rails/app.js").catch(error=>{
+ console.error(error)
+ document.body.textContent="Little Rails could not start. Check your connection and WebGL support, then reload."
+ })
+ </script>
+  </body>
+</html>

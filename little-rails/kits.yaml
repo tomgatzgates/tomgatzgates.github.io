@@ -1,0 +1,51 @@
+# Quantities per set. Track codes correspond to the geometry in track.js.
+- id: modern-city-94
+  name: Giant Bean · Modern City 94
+  selected: true
+  tracks:
+    A: 18
+    B: 7
+    C: 6
+    D: 1
+    E: 1
+    F: 1
+    G: 1
+    X: 1
+    Y: 1
+    K: 1
+    V: 1
+    U: 1
+    N: 1
+    O: 5
+    P: 1
+    Q: 1
+    R: 1
+  other:
+    J · End ramp: 2
+  accessories: 2 yellow wagons, trailer, blue engine, 2 freight cars, bus, 2
+    loads, horse, 3 bushes, church, school, shop, 6 trees, 2 figures, 2 wooden
+    strips, 6 signs and signals, cone, worker, tipper truck, 4 lamps, crane and
+    base.
+- id: brio-36028
+  name: BRIO 36028
+  selected: true
+  tracks:
+    L: 6
+    S: 2
+  other:
+    Scenic curve: 1
+    Crane with track base: 1
+  accessories: Cargo engine, truck, wagon and load.
+- id: brio-36099
+  name: BRIO 36099
+  selected: true
+  tracks:
+    M: 2
+    H: 4
+    T: 2
+  other:
+    Double peg mini: 1
+    Double socket mini: 1
+    Curved switch · two pegs: 1
+    Curved switch · two sockets: 1
+  accessories: ""
