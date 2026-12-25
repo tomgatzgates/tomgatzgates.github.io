@@ -14,7 +14,16 @@ import {
   X,
   Trash2,
 } from "./vendor.js";
-import { first, generate, solve, fits, label, possible } from "./track.js";
+import {
+  first,
+  generate,
+  solve,
+  fits,
+  label,
+  possible,
+  outline,
+} from "./track.js";
+import { picture } from "./pictures.js";
 import { setupCollection } from "./collection.js";
 import {parse} from "./vendor.js";
 const response=await fetch(new URL("kits.yaml",import.meta.url))
@@ -54,7 +63,7 @@ try {
   });
 } catch {}
 function title(key) {
-  if (key.startsWith("@"))
+  if (key.startsWith("@") && key.length === 3)
     return (
       ["Cedar", "River", "Willow", "Fox", "Maple", "Sunny", "Oak", "Pine"][
         key[2]
@@ -63,6 +72,30 @@ function title(key) {
   if (key === first) return "Pinewood Loop";
   let n = 0;
   for (let c of key) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  if (key.startsWith("@"))
+    return (
+      [
+        "Cedar",
+        "River",
+        "Willow",
+        "Fox",
+        "Maple",
+        "Sunny",
+        "Oak",
+        "Pine",
+        "Robin",
+        "Apple",
+        "Cherry",
+        "Moss",
+        "Birch",
+        "Acorn",
+        "Clover",
+        "Pebble",
+      ][n % 16] +
+      { 1: " Bridge", 6: " Tunnel", 7: " Junction" }[key[1]] +
+      " " +
+      (1 + (n % 99))
+    );
   return (
     [
       "Willow",
@@ -146,7 +179,25 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") step(-1);
   if (e.key === "Escape") guide(false);
 });
+let recent = [];
+try {
+  const savedHistory = JSON.parse(localStorage.littleRailsRecent || "[]");
+  if (Array.isArray(savedHistory))
+    recent = savedHistory
+      .filter(
+        (item) =>
+          typeof item?.shape === "string" && typeof item.key === "string",
+      )
+      .slice(0, 20);
+} catch {}
 function load(m) {
+  recent = [
+    { key: m.half, shape: outline(m) },
+    ...recent.filter((item) => item.key !== m.half),
+  ].slice(0, 20);
+  try {
+    localStorage.littleRailsRecent = JSON.stringify(recent);
+  } catch {}
   if (current) guide(false);
   current = m;
   $("#empty").hidden = true;
@@ -261,7 +312,7 @@ function edit() {
 on("collection", edit);
 on("edit-empty", edit);
 function choose() {
-  const next = generate(current?.half, required, stock);
+  const next = generate(current?.half, required, stock, recent);
   if (!next) {
     if (required.length) {
       openPicker();
@@ -321,7 +372,8 @@ function openPicker() {
     for (const id of ids) {
       const row = document.createElement("label");
       row.className = "pick";
-      row.innerHTML = '<input type="checkbox"><span></span><b></b>';
+      row.innerHTML =
+        '<input type="checkbox">' + picture(id) + "<span></span><b></b>";
       row.querySelector("span").textContent = label(id);
       row.querySelector("b").textContent = "× " + stock[id];
       const input = row.querySelector("input");
@@ -361,7 +413,7 @@ function openPicker() {
   });
   on("apply", () => {
     const ids = choices();
-    const next = generate(current?.half, ids, stock);
+    const next = generate(current?.half, ids, stock, recent);
     if (!next) {
       $("#reason").textContent =
         "Couldn’t close this layout. Try fewer required pieces.";
@@ -400,7 +452,7 @@ on("guide", () => {
       Object.entries(current.count)
         .map(([k, v]) =>
           line(
-            label(k),
+            picture(k) + label(k),
             "× " +
               v +
               ((stock[k] || 0) < v
@@ -423,7 +475,7 @@ on("guide", () => {
         .join("") +
       "</details><details><summary>How the loop fits</summary><p>" +
       (city
-        ? "Based on the Giant Bean box and plan. Each circuit closes in the model. Lengths and heights are estimates. Variations keep the same total length on each run or add equal straight pieces on opposite sides. Check the fit and headroom with your pieces. "
+        ? "Based on the Giant Bean box and plan. Each circuit closes in the model. Lengths and heights are estimates. Matching runs on opposite sides cancel each other’s displacement. Check the fit and headroom with your pieces. "
         : "Each half turns 180°. Repeating it cancels the displacement. Assumes reversible 45° curves, 42 mm maximum width and matching connectors. " +
           (photo
             ? "Assumed ranges in mm are A radius 90–230, B length 50–110 and C length 110–220. "
@@ -447,7 +499,4 @@ on("play", () => {
   icons();
 });
 icons();
-const initial = solve("@70");
-if (fits(initial, stock) && required.every((id) => initial.count[id]))
-  load(initial);
-else choose();
+choose();

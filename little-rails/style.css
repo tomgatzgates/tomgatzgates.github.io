@@ -772,3 +772,36 @@ article:has(#picker) {
 #rows input {
   scroll-margin-block: 6px;
 }
+.part-art {
+  width: 53px;
+  height: 36px;
+  flex: none;
+  vertical-align: middle;
+  filter: drop-shadow(0 2px 0 #552e1422);
+}
+.line .part-art {
+  width: 43px;
+  height: 30px;
+  margin-right: 8px;
+}
+.kit .line b {
+  margin-left: auto;
+}
+#rows .pick {
+  padding: 6px 8px;
+  gap: 10px;
+}
+@media (max-width: 450px) {
+  #rows .pick {
+    padding: 5px 4px;
+    gap: 7px;
+    font-size: 15px;
+  }
+  .part-art {
+    width: 44px;
+  }
+  .line .part-art {
+    width: 35px;
+    margin-right: 4px;
+  }
+}

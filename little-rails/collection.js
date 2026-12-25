@@ -1,3 +1,4 @@
+import { picture } from "./pictures.js";
 import { parts, custom, label } from "./track.js";
 import { defaults, inventory, groups } from "./inventory.js";
 
@@ -60,6 +61,7 @@ export function setupCollection(kits, changed) {
       .map(
         ([k, v]) =>
           '<div class="line"><span>' +
+          picture(k) +
           label(k) +
           '</span><input aria-label="' +
           label(k) +
@@ -98,7 +100,13 @@ export function setupCollection(kits, changed) {
  <details><summary>${Object.values(kit.tracks).reduce((a, b) => a + b, 0)} usable pieces</summary>
  ${Object.entries(kit.tracks)
    .map(
-     ([k, n]) => '<div class="line">' + label(k) + "<b>× " + n + "</b></div>",
+     ([k, n]) =>
+       '<div class="line">' +
+       picture(k) +
+       label(k) +
+       "<b>× " +
+       n +
+       "</b></div>",
    )
    .join("")}
  <small>Other contents</small>${Object.entries(kit.other || {})

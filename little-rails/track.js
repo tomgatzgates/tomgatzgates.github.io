@@ -151,20 +151,6 @@ export function solve(half) {
   return { path, count, at, total, half };
 }
 export const first = "CCBCBAAAaaAAAB";
-const shapes = [
-  "AAAA",
-  "AAaAAA",
-  "AAAaAA",
-  "AAaaAAAA",
-  "AAAaaAAA",
-  "AAaAAaAA",
-  "AaAAAAaA",
-  "AaaAAAAA",
-  "AAAAaaAA",
-  "AaAAAaAA",
-  "AAaAAAaA",
-  "AAAAAaaA",
-];
 function shuffled(arr) {
   for (let i = arr.length - 1; i > 0; i--) {
     let j = Math.floor(Math.random() * (i + 1));
@@ -175,19 +161,85 @@ function shuffled(arr) {
 export function fits(model, stock) {
   return Object.entries(model.count).every(([k, v]) => v <= (stock[k] || 0));
 }
+// A pair of equal runs, traversed in opposite directions, cancels exactly.
+// Keep the elevated span and both approaches to the underpass unchanged.
+function randomInt(n) {
+  return Math.floor(Math.random() * n);
+}
+// The key stores every choice, including where the runs enter the circuit.
+// Each extra curve pair is one left and one right, preserving the exit bearing.
+function cityDraw(key, stock) {
+  const base = cityPlans.get(key).count;
+  const spare = (id) => Math.min(parts[id][1], stock[id] || 0) - base[id];
+  const x = [],
+    y = [];
+  function add(...pieces) {
+    const target = key[1] === "1" || randomInt(2) ? x : y;
+    target.push(...pieces);
+  }
+  const bends = Math.floor(spare("A") / 4);
+  for (let i = 0, n = randomInt(bends + 1); i < n; i++) add("A", "a");
+  for (const k of ["B", "C"])
+    for (let i = 0, n = randomInt(Math.floor(spare(k) / 2) + 1); i < n; i++)
+      add(k);
+  // Encode only choices that actually alter the build.
+  const code =
+    randomInt(2) +
+    (key[1] === "1"
+      ? 0
+      : 2 * randomInt(6) +
+        (y.length ? 12 * randomInt(4) : 0) +
+        (x.length ? 48 * randomInt(2) : 0));
+  return (
+    key.slice(0, 2) +
+    ":" +
+    code +
+    ":" +
+    shuffled(x).join("") +
+    ":" +
+    shuffled(y).join("")
+  );
+}
+// Treat rotations, mirrored builds and reordered straights as the same outline.
+export function outline(model) {
+  return (model.loops || [{ route: model.path }])
+    .map(({ route }) => {
+      const start = route.findIndex((p) => p.a);
+      const tokens = [];
+      let straight = 0;
+      for (let i = 0; i < route.length; i++) {
+        const p = route[(start + i) % route.length];
+        if (!p.a) {
+          straight += p.len;
+          continue;
+        }
+        if (straight) tokens.push(Math.round(straight));
+        straight = 0;
+        tokens.push(
+          (p.a < 0 ? "-" : "+") +
+            Math.round(p.len / Math.abs(p.a)) +
+            "r" +
+            Math.round((180 * Math.abs(p.a)) / Math.PI),
+        );
+      }
+      if (straight) tokens.push(Math.round(straight));
+      const variants = [];
+      for (const seq of [tokens, [...tokens].reverse()])
+        for (let i = 0; i < seq.length; i++)
+          variants.push(seq.slice(i).concat(seq.slice(0, i)).join("."));
+      return variants.sort()[0];
+    })
+    .join("/");
+}
 const cityPlans = new Map();
 function options(stock, required) {
   if (!cityPlans.size) {
-    for (const mask of [1, 6, 7]) {
-      for (let i = 0; i < (mask === 1 ? 6 : 8); i++) {
-        const key = "@" + mask + i;
-        cityPlans.set(key, city(key).count);
-      }
-    }
+    for (const key of ["@10", "@60", "@70"])
+      cityPlans.set(key, { count: city(key).count });
   }
   const cities = [];
-  for (const [key, count] of cityPlans) {
-    if (required.every((k) => count[k] > 0) && fits({ count }, stock))
+  for (const [key, plan] of cityPlans) {
+    if (required.every((k) => plan.count[k] > 0) && fits(plan, stock))
       cities.push(key);
   }
   const extras = Object.keys(stock).filter(custom);
@@ -227,6 +279,7 @@ export function generate(
   stock = Object.fromEntries(
     Object.entries(parts).map(([id, p]) => [id, p[1]]),
   ),
+  history = [],
 ) {
   // Accept legacy single-letter filter strings as well as measured IDs.
   const ids =
@@ -234,25 +287,63 @@ export function generate(
       ? [required]
       : [...new Set(required)];
   const { cities, pools } = options(stock, ids);
-  const cityKey = shuffled(cities).find((k) => k !== last);
-  if (!pools.length || (cityKey && Math.random() < 0.38))
-    return cities.length ? solve(cityKey || cities[0]) : null;
+  const recent = history.slice(0, 20);
+  if (last && recent[0]?.key !== last)
+    recent.unshift({ key: last, shape: outline(solve(last)) });
+  // More recent outlines get a higher penalty. Break ties by exact sequence.
+  function rank(key, shape) {
+    const seen = recent.findIndex((item) => item.shape === shape);
+    const exact = recent.findIndex((item) => item.key === key);
+    return (seen < 0 ? 0 : 30 - seen) * 100 + (exact < 0 ? 0 : 30 - exact);
+  }
+  shuffled(cities);
   shuffled(pools);
-  let repeat = null;
-  for (let n = 0; n < 45; n++) {
+  let repeat = null,
+    bestRank = Infinity;
+  function consider(result) {
+    if (!fits(result, stock) || !ids.every((k) => result.count[k] > 0))
+      return false;
+    const penalty = rank(result.half, outline(result));
+    if (penalty < bestRank) {
+      repeat = result;
+      bestRank = penalty;
+    }
+    return penalty === 0;
+  }
+  const drawCity = cities.length && (!pools.length || Math.random() < 0.38);
+  if (drawCity) {
+    for (let i = 0; i < (pools.length ? 5 : 18); i++) {
+      const base = cities[i % cities.length];
+      try {
+        if (consider(city(cityDraw(base, stock)))) return repeat;
+      } catch {
+        /* Reject crossings or insufficient clearance. */
+      }
+    }
+    if (!repeat) consider(city(cities[0]));
+  }
+  for (let n = 0; pools.length && n < 45; n++) {
     const { curves, lines, mustCurve, mustLine } = pools[n % pools.length];
+    const remaining = shuffled(curves.slice());
     let seq = shuffled([
       ...mustCurve,
-      ...shuffled(curves.slice()).slice(0, 4 - mustCurve.length),
+      ...remaining.splice(0, 4 - mustCurve.length),
     ]);
-    if (seq.every((k) => k === "A") && n < 32) {
-      const options = shapes.filter(
-        (s) =>
-          s.length <=
-            curves.filter((k) => k === "A").length + mustCurve.length &&
-          s.length + mustLine.length <= 20,
+    if (n < 32) {
+      // Only borrow available pairs. The four initial turns give 180°.
+      const available = curves.length + mustCurve.length - 4;
+      const extras = Math.min(
+        3,
+        Math.floor(available / 2),
+        Math.floor((16 - mustLine.length) / 2),
       );
-      seq = [...options[Math.floor(Math.random() * options.length)]];
+      const reversible = remaining.filter((k) => !custom(k));
+      const pairs = randomInt(
+        Math.min(extras, Math.floor(reversible.length / 2)) + 1,
+      );
+      for (let i = 0; i < pairs; i++)
+        seq.push(reversible[2 * i], reversible[2 * i + 1].toLowerCase());
+      shuffled(seq);
     }
     const limit = Math.min(7, 20 - seq.length - mustLine.length, lines.length);
     const extra = n >= 40 || !limit ? 0 : 1 + Math.floor(Math.random() * limit);
@@ -272,10 +363,8 @@ export function generate(
         : seq.join("");
     try {
       const result = solve(key);
-      if (!fits(result, stock) || !ids.every((k) => result.count[k] > 0))
-        continue;
-      if (key !== last) return result;
-      repeat = result;
+      if (consider(result)) return result;
+      if (n >= 11 && repeat) break;
       if (
         !lines.length &&
         !mustLine.length &&
@@ -286,18 +375,23 @@ export function generate(
         break;
     } catch {}
   }
-  return cities.length ? solve(cityKey || cities[0]) : repeat;
+  if (!drawCity && cities.length) consider(city(cities[0]));
+  return repeat;
 }
 
 // Two circuits traced from Giant Bean's plan. X and Y stack at the origin.
 // Illustrative dimensions, not manufacturer measurements. Preserve each
 // straight run by permuting its pieces, or extend opposite sides equally.
 function city(half) {
-  if (!/^@(?:1[0-5]|[67][0-7])$/.test(half)) throw Error("Unknown plan");
+  const legacy = /^@(?:1[0-5]|[67][0-7])$/.test(half);
+  if (!legacy && !/^@[167]:[0-9]{1,2}:[AaBC]{0,10}:[AaBC]{0,10}$/.test(half))
+    throw Error("Unknown plan");
+  const [, code, x, y] = half.split(":");
   const mask = +half[1],
-    v = +half[2],
+    v = legacy ? +half[2] : +code,
     bridge = !!(mask & 1),
     lower = !!(mask & 2);
+
   const path = [],
     loops = [],
     count = {};
@@ -311,8 +405,15 @@ function city(half) {
       route = [];
     for (let c of seq) {
       let id = c.toUpperCase(),
-        a = c === "K" ? Math.PI / 2 : c === "A" ? Math.PI / 4 : 0;
-      let len = (id === "C" ? 115 : parts[id][2]) * (a || 1);
+        a =
+          c === "K"
+            ? Math.PI / 2
+            : c === "A"
+              ? Math.PI / 4
+              : c === "a"
+                ? -Math.PI / 4
+                : 0;
+      let len = (id === "C" ? 115 : parts[id][2]) * (Math.abs(a) || 1);
       // Resolve the return straights from the two diagonal connections at N.
       const diagonal = (160 + 60) / Math.SQRT2;
       if (id === "D") len = diagonal + 115 - 60;
@@ -348,7 +449,7 @@ function city(half) {
     });
   }
   if (bridge) {
-    const extra = lower ? "" : ["", "B", "C"][v >> 1];
+    const extra = lower ? "" : legacy ? ["", "B", "C"][v >> 1] : x;
     loop(
       "XEGAA" + extra + "CQKBPBAACV" + extra + "AA" + (v & 1 ? "BC" : "CB"),
       { x: 57.5, z: 0, y: 0, dir: Math.PI },
@@ -357,12 +458,22 @@ function city(half) {
     take("R");
   }
   if (lower) {
+    const along = legacy ? "" : x,
+      across = legacy ? "" : y;
+    const side = ["CUB", "BUC", "UCB", "CBU", "BCU", "UBC"][(v >> 1) % 6];
+    const insert = Math.floor(v / 12) % 4;
+    const bottom = v & 1 ? "DB" : "BD";
     loop(
-      "YBANFACAA" +
-        ["CUB", "BUC", "UCB", "CBU"][v >> 1] +
+      "YBANFAC" +
+        along +
         "AA" +
-        (v & 1 ? "DB" : "BD") +
-        "AA",
+        side.slice(0, insert) +
+        across +
+        side.slice(insert) +
+        "AA" +
+        (v >= 48 ? bottom + along : along + bottom) +
+        "AA" +
+        across,
       { x: 0, z: 57.5, y: 0, dir: -Math.PI / 2 },
     );
   }
