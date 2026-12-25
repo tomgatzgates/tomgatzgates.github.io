@@ -9,6 +9,8 @@ The site serves the HTML, modules and fonts directly. The browser reads [kits.ya
 - `other` and `accessories` describe items outside the generator.
 - The app saves only the selected kit IDs, loose piece counts, inclusion preferences and bookmarked routes in browser local storage. A saved route stays readable if the collection changes.
 
+**Include pieces** lists usable track types from selected sets and loose stock. A tick requires at least one of that type on each new layout. The count combines identical pieces across sets and loose stock. Unchecked types remain optional. Saved layouts keep their original pieces.
+
 The flat generator repeats a half-turn and checks available stock and clearance. It uses one track family at a time plus compatible loose pieces. Special circuits follow the Giant Bean Modern City 94 diagram. Their model checks closure, stock and clearances with estimated dimensions. Verify physical fit and train headroom as you build.
 
 The vendor module includes Three.js, Lucide and YAML. See [licences](licenses.txt) for the libraries and fonts.

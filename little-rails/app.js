@@ -14,7 +14,7 @@ import {
   X,
   Trash2,
 } from "./vendor.js";
-import { first, generate, solve, fits, label } from "./track.js";
+import { first, generate, solve, fits, label, possible } from "./track.js";
 import { setupCollection } from "./collection.js";
 import {parse} from "./vendor.js";
 const response=await fetch(new URL("kits.yaml",import.meta.url))
@@ -172,7 +172,7 @@ function store(keys) {
   }
 }
 function modal(name, html) {
-  $("h2").textContent = name;
+  $("dialog h2").textContent = name;
   $("article").innerHTML = html;
   $("dialog").showModal();
   $("dialog").scrollTop = 0;
@@ -227,14 +227,26 @@ on("close", () => $("dialog").close());
 $("dialog").onclick = (e) => {
   if (e.target === $("dialog")) $("dialog").close();
 };
-let required = "";
+let required = [];
 try {
-  required = localStorage.littleRailsRequired || "";
+  const raw = localStorage.littleRailsRequired || "";
+  const ids = raw.startsWith("[") ? JSON.parse(raw) : [...raw];
+  if (Array.isArray(ids))
+    required = [...new Set(ids.filter((id) => typeof id === "string"))];
 } catch {}
 function filters() {
-  $("#filters").textContent = required
+  $("#filters").textContent = required.length
     ? "Include · " + required.length
     : "Include pieces";
+}
+function saveFilters(ids) {
+  required = ids;
+  filters();
+  try {
+    localStorage.littleRailsRequired = JSON.stringify(ids);
+  } catch {
+    toast("Selection saved for this session only");
+  }
 }
 filters();
 on("route", () => {
@@ -251,14 +263,9 @@ on("edit-empty", edit);
 function choose() {
   const next = generate(current?.half, required, stock);
   if (!next) {
-    if (required) {
-      required = "";
-      filters();
-      try {
-        localStorage.littleRailsRequired = "";
-      } catch {}
-      toast("Unavailable filters cleared");
-      return choose();
+    if (required.length) {
+      openPicker();
+      return;
     }
     $("#empty").hidden = false;
     return;
@@ -267,57 +274,105 @@ function choose() {
     toast("Only one layout fits this collection");
   load(next);
 }
-let stock = setupCollection(kits, (updated, ok) => {
+function reconcile() {
+  const kept = required.filter((id) => stock[id] > 0);
+  if (
+    required.length &&
+    (kept.length !== required.length || !possible(stock, kept))
+  ) {
+    saveFilters(possible(stock, kept) ? kept : []);
+    toast("Selection updated to fit your collection");
+  }
+}
+let { stock, sections } = setupCollection(kits, (updated, groups, ok) => {
   stock = updated;
-  if (!current || !fits(current, stock) || !$("#empty").hidden) choose();
+  sections = groups;
+  reconcile();
+  if (
+    !current ||
+    !fits(current, stock) ||
+    !$("#empty").hidden ||
+    !required.every((k) => current.count[k])
+  )
+    choose();
   else load(current);
   if (!ok) toast("Storage unavailable · session only");
 });
+reconcile();
 on("create", choose);
-on("filters", () => {
+on("filters", openPicker);
+function openPicker() {
   modal(
-    "Pieces to include",
-    "<p>Tick the pieces you want on every new layout. Leave the others up to chance.</p>" +
-      [
-        ["P", "Blue suspension bridge"],
-        ["N", "Turntable"],
-        ["U", "Red tunnel"],
-      ]
-        .map(
-          ([k, label]) =>
-            '<label class="pick"><input type="checkbox" value="' +
-            k +
-            '" ' +
-            (generate("", k, stock)
-              ? required.includes(k)
-                ? "checked"
-                : ""
-              : "disabled") +
-            ">" +
-            label +
-            "</label>",
-        )
-        .join("") +
-      '<p>The tunnel and turntable share a circuit, so choosing one brings both. Unavailable choices need more Giant Bean pieces.</p><small role="alert"></small><button id="apply">Create layout</button>',
+    "Include pieces",
+    `<div id="picker">
+ <p>Tick each type you want in every build. Other pieces can still be used.</p>
+ <div id="rows"></div>
+ <div id="selection">
+ <div class="selection-line"><strong aria-live="polite" id="summary"></strong><button class="flat" id="clear">Clear all</button></div>
+ <small role="status" id="reason"></small>
+ <button id="apply">Create layout</button>
+ </div></div>`,
   );
+  const inputs = [];
+  for (const { name, ids } of sections) {
+    const heading = document.createElement("h3");
+    heading.textContent = name;
+    $("#rows").append(heading);
+    for (const id of ids) {
+      const row = document.createElement("label");
+      row.className = "pick";
+      row.innerHTML = '<input type="checkbox"><span></span><b></b>';
+      row.querySelector("span").textContent = label(id);
+      row.querySelector("b").textContent = "× " + stock[id];
+      const input = row.querySelector("input");
+      input.value = id;
+      input.checked = required.includes(id);
+      input.disabled = !possible(stock, [id]);
+      if (input.disabled) {
+        const note = document.createElement("small");
+        note.textContent = "Needs more matching track";
+        row.querySelector("span").append(note);
+      }
+      inputs.push(input);
+      $("#rows").append(row);
+    }
+  }
+  function choices() {
+    return inputs.filter((input) => input.checked).map((input) => input.value);
+  }
+  function update() {
+    const selected = choices();
+    const valid = possible(stock, selected);
+    $("#summary").textContent = selected.length
+      ? selected.length + " selected"
+      : "Any pieces";
+    $("#clear").disabled = !selected.length;
+    $("#apply").disabled = !valid;
+    $("#reason").textContent = valid
+      ? ""
+      : selected.length
+        ? "No supported loop fits this combination. Untick a piece or choose tracks from one family."
+        : "Add more matching track in My collection.";
+  }
+  $("#rows").onchange = update;
+  on("clear", () => {
+    for (const input of inputs) input.checked = false;
+    update();
+  });
   on("apply", () => {
-    required = Array.from(
-      document.querySelectorAll(".pick input:checked"),
-      (e) => e.value,
-    ).join("");
-    if (required && !generate("", required, stock)) {
-      $("article small").textContent =
-        "This combination needs more pieces. Try one circuit at a time.";
+    const ids = choices();
+    const next = generate(current?.half, ids, stock);
+    if (!next) {
+      $("#reason").textContent =
+        "Couldn’t close this layout. Try fewer required pieces.";
       return;
     }
-    try {
-      localStorage.littleRailsRequired = required;
-    } catch {}
-    filters();
+    saveFilters(ids);
     $("dialog").close();
-    choose();
+    load(next);
   });
-});
+  update();
+}
 on("guide", () => {
   const city = current.loops;
   const instructions = city
@@ -393,5 +448,6 @@ on("play", () => {
 });
 icons();
 const initial = solve("@70");
-if (fits(initial, stock)) load(initial);
+if (fits(initial, stock) && required.every((id) => initial.count[id]))
+  load(initial);
 else choose();

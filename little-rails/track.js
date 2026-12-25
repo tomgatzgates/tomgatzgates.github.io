@@ -176,65 +176,90 @@ export function fits(model, stock) {
   return Object.entries(model.count).every(([k, v]) => v <= (stock[k] || 0));
 }
 const cityPlans = new Map();
-function availableCity(stock, required) {
-  const choices = [];
-  for (const mask of [1, 6, 7]) {
-    if (
-      (required.includes("P") && !(mask & 1)) ||
-      (/[NU]/.test(required) && !(mask & 2))
-    )
-      continue;
-    for (let i = 0; i < (mask === 1 ? 6 : 8); i++) {
-      const key = "@" + mask + i;
-      if (!cityPlans.has(key)) cityPlans.set(key, city(key).count);
-      if (fits({ count: cityPlans.get(key) }, stock)) choices.push(key);
+function options(stock, required) {
+  if (!cityPlans.size) {
+    for (const mask of [1, 6, 7]) {
+      for (let i = 0; i < (mask === 1 ? 6 : 8); i++) {
+        const key = "@" + mask + i;
+        cityPlans.set(key, city(key).count);
+      }
     }
   }
-  return choices;
+  const cities = [];
+  for (const [key, count] of cityPlans) {
+    if (required.every((k) => count[k] > 0) && fits({ count }, stock))
+      cities.push(key);
+  }
+  const extras = Object.keys(stock).filter(custom);
+  const pools = [];
+  // Reserve a pair of every requested type before drawing optional pieces.
+  for (const family of ["ABCD", "LSMHT"]) {
+    const curves = [],
+      lines = [],
+      mustCurve = [],
+      mustLine = [];
+    for (const id of [...family, ...extras]) {
+      const n = Math.min(16, Math.floor((stock[id] || 0) / 2));
+      if (!n) continue;
+      const curve = piece(id).a !== 0;
+      const reserve = required.includes(id);
+      if (reserve) (curve ? mustCurve : mustLine).push(id);
+      (curve ? curves : lines).push(...Array(n - Number(reserve)).fill(id));
+    }
+    if (
+      mustCurve.length + mustLine.length !== required.length ||
+      mustCurve.length > 4 ||
+      mustCurve.length + curves.length < 4 ||
+      mustLine.length > 16
+    )
+      continue;
+    pools.push({ curves, lines, mustCurve, mustLine });
+  }
+  return { cities, pools };
+}
+export function possible(stock, required) {
+  const { cities, pools } = options(stock, required);
+  return !!(cities.length || pools.length);
 }
 export function generate(
   last,
-  required = "",
+  required = [],
   stock = Object.fromEntries(
     Object.entries(parts).map(([id, p]) => [id, p[1]]),
   ),
 ) {
-  const cities = shuffled(availableCity(stock, required));
-  const cityKey = cities.find((k) => k !== last);
-  if (required || (cityKey && Math.random() < 0.38))
+  // Accept legacy single-letter filter strings as well as measured IDs.
+  const ids =
+    typeof required === "string" && custom(required)
+      ? [required]
+      : [...new Set(required)];
+  const { cities, pools } = options(stock, ids);
+  const cityKey = shuffled(cities).find((k) => k !== last);
+  if (!pools.length || (cityKey && Math.random() < 0.38))
     return cities.length ? solve(cityKey || cities[0]) : null;
-  const extras = Object.keys(stock).filter(custom);
-  function pairs(keys) {
-    return keys.flatMap((k) =>
-      Array(Math.min(10, Math.floor((stock[k] || 0) / 2))).fill(k),
-    );
-  }
-  const pools = ["ABCD", "LSMHT"]
-    .map((keys) => {
-      const ids = [...keys, ...extras];
-      return {
-        curves: pairs(ids.filter((k) => piece(k).a)),
-        lines: pairs(ids.filter((k) => !piece(k).a)),
-      };
-    })
-    .filter((p) => p.curves.length >= 4);
   shuffled(pools);
   let repeat = null;
-  for (let n = 0; pools.length && n < 45; n++) {
-    const pool = pools[n % pools.length];
-    let curves = shuffled(pool.curves.slice());
-    let seq = curves.slice(0, 4);
-    if (curves.every((k) => k === "A") && curves.length >= 6 && n < 32) {
-      const options = shapes.filter((s) => s.length <= curves.length);
+  for (let n = 0; n < 45; n++) {
+    const { curves, lines, mustCurve, mustLine } = pools[n % pools.length];
+    let seq = shuffled([
+      ...mustCurve,
+      ...shuffled(curves.slice()).slice(0, 4 - mustCurve.length),
+    ]);
+    if (seq.every((k) => k === "A") && n < 32) {
+      const options = shapes.filter(
+        (s) =>
+          s.length <=
+            curves.filter((k) => k === "A").length + mustCurve.length &&
+          s.length + mustLine.length <= 20,
+      );
       seq = [...options[Math.floor(Math.random() * options.length)]];
     }
-    let lines = shuffled(pool.lines.slice()).slice(
-      0,
-      n >= 40
-        ? 0
-        : 1 + Math.floor(Math.random() * Math.min(7, pool.lines.length)),
-    );
-    for (const line of lines)
+    const limit = Math.min(7, 20 - seq.length - mustLine.length, lines.length);
+    const extra = n >= 40 || !limit ? 0 : 1 + Math.floor(Math.random() * limit);
+    for (const line of shuffled([
+      ...mustLine,
+      ...shuffled(lines.slice()).slice(0, extra),
+    ]))
       seq.splice(Math.floor(Math.random() * seq.length), 0, line);
     const key =
       seq.some(custom) ||
@@ -247,13 +272,15 @@ export function generate(
         : seq.join("");
     try {
       const result = solve(key);
-      if (!fits(result, stock)) continue;
+      if (!fits(result, stock) || !ids.every((k) => result.count[k] > 0))
+        continue;
       if (key !== last) return result;
       repeat = result;
       if (
-        !pool.lines.length &&
-        new Set(curves).size === 1 &&
-        curves.length === 4 &&
+        !lines.length &&
+        !mustLine.length &&
+        new Set(seq).size === 1 &&
+        curves.length + mustCurve.length === 4 &&
         pools.length === 1
       )
         break;

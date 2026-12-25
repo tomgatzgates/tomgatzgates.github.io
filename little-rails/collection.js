@@ -1,5 +1,5 @@
 import { parts, custom, label } from "./track.js";
-import { defaults, inventory } from "./inventory.js";
+import { defaults, inventory, groups } from "./inventory.js";
 
 export function setupCollection(kits, changed) {
   const panel = document.querySelector("#locker");
@@ -170,7 +170,7 @@ export function setupCollection(kits, changed) {
       ok = false;
     }
     exit();
-    changed(inventory(kits, data), ok);
+    changed(inventory(kits, data), groups(kits, data), ok);
   };
   function open() {
     panel.hidden = location.hash !== "#collection";
@@ -184,5 +184,5 @@ export function setupCollection(kits, changed) {
     if (!panel.hidden && e.key === "Escape") exit();
   });
   open();
-  return inventory(kits, data);
+  return { stock: inventory(kits, data), sections: groups(kits, data) };
 }

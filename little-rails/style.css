@@ -652,3 +652,123 @@ body:has(#empty:not([hidden])) :is(canvas, #tools, #options, footer) {
     padding: 0 15px;
   }
 }
+dialog:has(#picker) {
+  width: min(485px, 95vw);
+  overflow: hidden;
+}
+article:has(#picker) {
+  padding: 0;
+}
+#picker {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(85dvh - 70px);
+}
+#picker p {
+  margin: 0;
+  padding: 0 24px 12px;
+  color: #486356;
+  font-size: 15px;
+  line-height: 1.35;
+}
+#rows {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 18px;
+  scrollbar-width: thin;
+  scrollbar-color: #96ba9a transparent;
+}
+#rows h3 {
+  background: #e3f2d7;
+  color: #305945;
+  padding: 8px 12px;
+  font-size: 15px;
+  margin: 8px 0 4px;
+  border-radius: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+#rows .pick {
+  gap: 10px;
+  font-size: 16px;
+  padding: 9px 10px;
+  min-height: 46px;
+  border-radius: 10px;
+  border: 0;
+  margin: 2px 0;
+}
+#rows .pick:hover {
+  background: #f3f1dd;
+}
+#rows .pick:has(:checked) {
+  background: #fff0a4;
+}
+#rows .pick:has(:disabled) {
+  cursor: default;
+  color: #637467;
+}
+#rows .pick input {
+  margin: 0;
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+}
+#rows .pick b {
+  margin-left: auto;
+  font-size: 14px;
+  color: #42604c;
+  white-space: nowrap;
+}
+#selection {
+  border-top: 1px solid #d9e5d7;
+  box-shadow: 0 -4px 16px #314a3610;
+  padding: 7px 24px 20px;
+}
+.selection-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.selection-line strong {
+  font-size: 17px;
+}
+#clear {
+  height: 36px;
+  font-size: 15px;
+  text-decoration: underline;
+}
+#picker button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+#reason:not(:empty) {
+  color: #943d23;
+  display: block;
+  margin: 0 0 9px;
+  font-size: 14px;
+}
+#apply {
+  margin-top: 4px;
+}
+@media (max-height: 520px) {
+  #picker p {
+    display: none;
+  }
+  #picker {
+    max-height: calc(95dvh - 70px);
+  }
+  dialog:has(#picker) {
+    max-height: 95dvh;
+  }
+  #selection {
+    padding: 0 18px 8px;
+  }
+}
+#rows {
+  scroll-padding-top: 46px;
+}
+#rows input {
+  scroll-margin-block: 6px;
+}
