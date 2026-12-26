@@ -4,11 +4,13 @@ const scene = new T.Scene(),
   camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
 const renderer = new T.WebGLRenderer({
   alpha: true,
+  powerPreference: "high-performance",
   antialias: true,
   canvas: document.querySelector("canvas"),
 });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.type = T.PCFShadowMap;
 let sun = new T.DirectionalLight(0xfff3d7, 2.25);
 sun.position.set(-600, 1100, 420);
@@ -86,7 +88,11 @@ function cached(key, fn) {
 function box(g, c, x, y, z, w, h, d, r = 1.5) {
   return mesh(
     g,
-    cached([w, h, d, r].join(), () => new RoundedBoxGeometry(w, h, d, 1, r)),
+    cached([w, h, d, r].join(), () =>
+      r === 0 || Math.min(w, h, d) <= 6
+        ? new T.BoxGeometry(w, h, d)
+        : new RoundedBoxGeometry(w, h, d, 1, r),
+    ),
     c,
     x,
     y,
@@ -96,7 +102,10 @@ function box(g, c, x, y, z, w, h, d, r = 1.5) {
 function cyl(g, c, x, y, z, r, h, top = r) {
   let m = mesh(
     g,
-    cached("c" + top / r, () => new T.CylinderGeometry(top / r, 1, 1, 20)),
+    cached(
+      "c" + top / r + ":" + (r < 9),
+      () => new T.CylinderGeometry(top / r, 1, 1, r < 9 ? 12 : 20),
+    ),
     c,
     x,
     y,
@@ -109,8 +118,10 @@ function ball(g, c, x, y, z, r, h = r, d = r) {
   let m = mesh(
     g,
     r < 6
-      ? cached("grass", () => new T.SphereGeometry(1, 6, 4))
-      : cached("b", () => new T.SphereGeometry(1, 14, 10)),
+      ? cached("grass", () => new T.SphereGeometry(1, 5, 2))
+      : r < 15
+        ? cached("bush", () => new T.SphereGeometry(1, 9, 6))
+        : cached("b", () => new T.SphereGeometry(1, 14, 10)),
     c,
     x,
     y,
@@ -125,8 +136,18 @@ function batch(g) {
     gs = [];
   g.traverse((m) => {
     if (!m.isMesh) return;
-    let geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-    geo.deleteAttribute("uv");
+    // Only transformed attributes need copies. Indices can be shared until
+    // mergeGeometries collects the batch, and UVs aren't used.
+    const source = m.geometry;
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", source.attributes.position.clone());
+    geo.setAttribute("normal", source.attributes.normal.clone());
+    if (!source.index) {
+      const index = new Uint16Array(source.attributes.position.count);
+      for (let i = 0; i < index.length; i++) index[i] = i;
+      source.setIndex(new T.BufferAttribute(index, 1));
+    }
+    geo.setIndex(source.index);
     geo.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, m.matrixWorld));
     let colors = new Float32Array(geo.attributes.position.count * 3);
     for (let i = 0; i < colors.length; i += 3)
@@ -138,7 +159,7 @@ function batch(g) {
   g.clear();
   let m = new T.Mesh(
     mergeGeometries(gs),
-    new T.MeshStandardMaterial({ vertexColors: true }),
+    new T.MeshLambertMaterial({ vertexColors: true }),
   );
   m.castShadow = m.receiveShadow = true;
   g.add(m);
@@ -151,7 +172,7 @@ function rail(g, p, i) {
   let wood = [0xf6c47c, 0xffcf8c, 0xf8c47e, 0xfacf91][i % 4];
   function strip(left, right, y, c, end = 0.65) {
     let v = [],
-      n = p.a || p.rise ? 36 : 1;
+      n = p.rise ? 24 : p.a ? 12 : 1;
     for (let j = 0; j <= n; j++) {
       let q = point(p, (end + ((p.len - end * 2) * j) / n) / p.len);
       for (let [w, h] of [
@@ -337,18 +358,21 @@ function landscape(g) {
     }
   }
 }
-let smoke = [],
+let vehicles,
+  smoke = [],
   elapsed = 0,
   active = 0,
   frame = 0,
   idle = !matchMedia("(prefers-reduced-motion: reduce)").matches,
   travelTime = 0;
+const poseMatrix = new T.Matrix4(),
+  pitchMatrix = new T.Matrix4();
 function pose(distance) {
   let route = model.loops?.[active] || model;
   let p = route.at(distance);
-  return new T.Matrix4()
+  return poseMatrix
     .makeRotationY(-p.dir)
-    .multiply(new T.Matrix4().makeRotationZ(p.pitch))
+    .multiply(pitchMatrix.makeRotationZ(p.pitch))
     .setPosition(p.x, 14 + p.y, p.z);
 }
 export function switchLoop() {
@@ -379,6 +403,7 @@ function updateTrain() {
 }
 export function show(layout) {
   if (world) {
+    world.remove(vehicles);
     world.traverse((m) => {
       if (m.isMesh) {
         m.geometry.dispose();
@@ -388,6 +413,7 @@ export function show(layout) {
     scene.remove(world);
   }
   model = layout;
+  renderer.shadowMap.needsUpdate = true;
   seed = 123;
   for (let c of model.half) seed = (seed * 31 + c.charCodeAt(0)) | 0;
   world = group(scene);
@@ -401,33 +427,49 @@ export function show(layout) {
   landscape(decor);
   batch(decor);
   root.children[0].material.side = T.DoubleSide;
-  train = [0, 1, 2].map((i) => {
-    let g = group(world);
-    engine(g, i);
-    batch(g);
-    return g;
-  });
-  smoke = Array.from({ length: 5 }, () => {
-    const m = new T.Mesh(
-      new T.SphereGeometry(1, 14, 10),
-      new T.MeshBasicMaterial({
-        color: 0xfffef7,
-        transparent: true,
-        depthWrite: false,
-      }),
-    );
-    world.add(m);
-    return m;
-  });
+  if (!vehicles) {
+    vehicles = new T.Group();
+    train = [0, 1, 2].map((i) => {
+      let g = group(vehicles);
+      engine(g, i);
+      batch(g);
+      // The train moves independently of the baked sun shadows.
+      g.children[0].castShadow = false;
+      const contact = new T.Mesh(
+        new T.CircleGeometry(1, 20),
+        new T.MeshBasicMaterial({
+          color: 0x382410,
+          transparent: true,
+          opacity: 0.26,
+          depthWrite: false,
+        }),
+      );
+      contact.rotation.x = -Math.PI / 2;
+      contact.scale.set(40, 20, 1);
+      contact.position.set(1, 1, 0);
+      g.add(contact);
+      return g;
+    });
+    smoke = Array.from({ length: 5 }, () => {
+      const m = new T.Mesh(
+        new T.SphereGeometry(1, 14, 10),
+        new T.MeshBasicMaterial({
+          color: 0xfffef7,
+          transparent: true,
+          depthWrite: false,
+        }),
+      );
+      vehicles.add(m);
+      return m;
+    });
+  }
+  world.add(vehicles);
   active = travelTime = elapsed = 0;
   progress = model.bridge
     ? model.path.find((p) => p.id === "P").start + 185
     : model.total * 0.5 + 235;
   updateTrain();
-  if (idle && !frame) {
-    time = performance.now();
-    frame = requestAnimationFrame(tick);
-  }
+  time = performance.now();
   markers = document.getElementById("labels");
   markers.replaceChildren(
     ...model.path.map((_, i) => {
@@ -453,41 +495,118 @@ export function scale(n) {
   zoom = Math.max(0.55, Math.min(3.5, zoom * n));
   draw();
 }
+// Cache both colour and depth when the camera settles. Keeping depth lets
+// the moving cars pass behind scenery and through the tunnel normally.
+const still = new T.WebGLRenderTarget(1, 1, {
+  samples: 4,
+  depthTexture: new T.DepthTexture(1, 1),
+  minFilter: T.NearestFilter,
+  magFilter: T.NearestFilter,
+});
+const backdrop = new T.Mesh(
+  new T.PlaneGeometry(2, 2),
+  new T.ShaderMaterial({
+    uniforms: {
+      picture: { value: still.texture },
+      depth: { value: still.depthTexture },
+    },
+    vertexShader: `void main(){ gl_Position=vec4(position.xy,0.,1.); }`,
+    fragmentShader: `uniform highp sampler2D picture,depth;
+ void main(){
+   ivec2 p=ivec2(gl_FragCoord.xy);
+   gl_FragDepth=texelFetch(depth,p,0).r;
+   vec4 c=texelFetch(picture,p,0);
+   gl_FragColor=vec4(linearToOutputTexel(vec4(c.rgb/max(0.001,c.a),1.)).rgb*c.a,c.a);
+ }`,
+    depthFunc: T.AlwaysDepth,
+    blending: T.NoBlending,
+  }),
+);
+backdrop.frustumCulled = false;
+backdrop.renderOrder = -100;
+backdrop.visible = false;
+scene.add(backdrop);
+const dialog = document.querySelector("dialog"),
+  locker = document.getElementById("locker"),
+  empty = document.getElementById("empty");
+let dirty = false,
+  ready = false;
+function movingVisible(visible) {
+  vehicles.visible = visible;
+}
+function sceneryVisible(visible) {
+  floor.visible = root.visible = visible;
+  decor.visible = visible && markers.hidden;
+}
+function renderMoving() {
+  if (!ready) {
+    movingVisible(false);
+    renderer.setRenderTarget(still);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    movingVisible(true);
+    ready = true;
+  }
+  sceneryVisible(false);
+  backdrop.visible = true;
+  renderer.render(scene, camera);
+  backdrop.visible = false;
+  sceneryVisible(true);
+}
 export function play() {
   idle = false;
-  cancelAnimationFrame(frame);
-  frame = 0;
   playing = !playing;
   time = performance.now();
-  if (playing) frame = requestAnimationFrame(tick);
+  schedule();
   return playing;
 }
+function schedule() {
+  if (!frame) frame = requestAnimationFrame(tick);
+}
 function tick(t) {
-  frame = requestAnimationFrame(tick);
-  if (
-    !markers.hidden ||
-    document.querySelector("dialog").open ||
-    document.querySelector("#locker:not([hidden]), #empty:not([hidden])")
-  ) {
-    time = t;
-    return;
-  }
-  if (idle && t - time < 65) return;
-  const dt = Math.min(Math.max(0, t - time), 150) / 1000;
-  elapsed += dt * (idle ? 0.72 : 1);
-  if (playing) {
-    progress += dt * 117;
-    travelTime += dt;
+  frame = 0;
+  const animate =
+    (idle || playing) &&
+    markers.hidden &&
+    !dialog.open &&
+    locker.hidden &&
+    empty.hidden;
+  if (animate) {
+    const dt = Math.min(Math.max(0, t - time), 100) / 1000;
+    elapsed += dt * (idle ? 0.72 : 1);
+    if (playing) {
+      progress += dt * 117;
+      travelTime += dt;
+    }
+    updateTrain();
   }
   time = t;
-  updateTrain();
-  draw();
+  if (dirty) {
+    dirty = false;
+    ready = false;
+    renderView();
+  } else if (animate) renderMoving();
+  if (animate) schedule();
 }
+// Wake the loop only on changes. Rapid wheel, pointer and touch events share
+// the same requestAnimationFrame as the train.
+const wake = new MutationObserver(() => {
+  if (model) {
+    time = performance.now();
+    schedule();
+  }
+});
+for (const el of [dialog, locker, empty])
+  wake.observe(el, { attributes: true, attributeFilter: ["open", "hidden"] });
 export function draw() {
   if (!model) return;
-  decor.visible = markers.hidden;
-  smoke.forEach((m) => (m.visible = markers.hidden));
-  train.forEach((g) => (g.visible = markers.hidden));
+  dirty = true;
+  schedule();
+}
+function renderView() {
+  if (decor.visible !== markers.hidden) renderer.shadowMap.needsUpdate = true;
+  sceneryVisible(true);
+  movingVisible(markers.hidden);
   let w = innerWidth,
     h = innerHeight,
     sa = Math.sin(angle),
@@ -563,11 +682,26 @@ export function draw() {
   }
 }
 function resize() {
+  // Bound backing-store memory on high-DPI displays. UI text stays native.
+  const ratio = Math.min(
+    devicePixelRatio,
+    2,
+    Math.sqrt(3200000 / (innerWidth * innerHeight)),
+  );
+  renderer.setPixelRatio(ratio);
   renderer.setSize(innerWidth, innerHeight);
+  const { width, height } = renderer.domElement;
+  still.setSize(width, height);
+  ready = false;
   draw();
 }
 resize();
 window.addEventListener("resize", resize);
+renderer.domElement.addEventListener("webglcontextrestored", () => {
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  draw();
+});
 let canvas = renderer.domElement,
   pointers = new Map();
 canvas.onpointerdown = (e) => {
